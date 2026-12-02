@@ -3,6 +3,20 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select, asc, desc
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from datetime import datetime, timedelta
+from decimal import Decimal
+from fastapi.responses import StreamingResponse
+import io
+
+from app.services.report_service import (
+    report_distributor_payouts,
+    report_hall_occupancy,
+    report_films_rating,
+    report_bar_sales,
+    report_sales_by_time_slot,
+    export_to_csv,
+    export_to_xlsx,
+)
 
 from app.auth import (
     verify_password,
@@ -186,3 +200,110 @@ def create_order(
     db: Session = Depends(get_db),
 ):
     return create_order_transaction(db, payload)
+    
+def _build_report_response(
+    export_format: str,
+    filename_prefix: str,
+    title: str,
+    params: dict,
+    username: str,
+    headers: list[str],
+    rows: list[dict],
+):
+    if export_format == "json":
+        return {
+            "report_title": title,
+            "parameters": params,
+            "generated_at": datetime.now().isoformat(),
+            "generated_by": username,
+            "rows_count": len(rows),
+            "data": rows,
+        }
+
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    if export_format == "csv":
+        content = export_to_csv(title, params, username, headers, rows)
+        return StreamingResponse(
+            io.BytesIO(content),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename_prefix}_{timestamp}.csv"'},
+        )
+
+    content = export_to_xlsx(title, params, username, headers, rows)
+    return StreamingResponse(
+        io.BytesIO(content),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename_prefix}_{timestamp}.xlsx"'},
+    )
+
+
+@app.get("/reports/distributors", tags=["Reports"])
+def get_distributors_report(
+    date_from: datetime = Query(default_factory=lambda: datetime.now() - timedelta(days=35)),
+    date_to: datetime = Query(default_factory=lambda: datetime.now() + timedelta(days=7)),
+    min_revenue: Decimal = Query(default=Decimal("0"), ge=0),
+    export_format: str = Query(default="json", pattern="^(json|csv|xlsx)$"),
+    current_user: User = Depends(require_roles("ADMIN", "MANAGER")),
+    db: Session = Depends(get_db),
+):
+    title, headers, rows = report_distributor_payouts(db, date_from, date_to, min_revenue)
+    params = {"date_from": str(date_from), "date_to": str(date_to), "min_revenue": str(min_revenue)}
+    return _build_report_response(export_format, "distributors_report", title, params, current_user.username, headers, rows)
+
+
+@app.get("/reports/hall-occupancy", tags=["Reports"])
+def get_hall_occupancy_report(
+    date_from: datetime = Query(default_factory=lambda: datetime.now() - timedelta(days=35)),
+    date_to: datetime = Query(default_factory=lambda: datetime.now() + timedelta(days=7)),
+    city: str | None = Query(default=None),
+    min_seances: int = Query(default=1, ge=1),
+    export_format: str = Query(default="json", pattern="^(json|csv|xlsx)$"),
+    current_user: User = Depends(require_roles("ADMIN", "MANAGER")),
+    db: Session = Depends(get_db),
+):
+    title, headers, rows = report_hall_occupancy(db, date_from, date_to, city, min_seances)
+    params = {"date_from": str(date_from), "date_to": str(date_to), "city": city, "min_seances": min_seances}
+    return _build_report_response(export_format, "hall_occupancy", title, params, current_user.username, headers, rows)
+
+
+@app.get("/reports/films-rating", tags=["Reports"])
+def get_films_rating_report(
+    date_from: datetime = Query(default_factory=lambda: datetime.now() - timedelta(days=35)),
+    date_to: datetime = Query(default_factory=lambda: datetime.now() + timedelta(days=7)),
+    age_rating: str | None = Query(default=None, pattern=r"^(0\+|6\+|12\+|16\+|18\+)$"),
+    min_tickets: int = Query(default=1, ge=1),
+    export_format: str = Query(default="json", pattern="^(json|csv|xlsx)$"),
+    current_user: User = Depends(require_roles("ADMIN", "MANAGER")),
+    db: Session = Depends(get_db),
+):
+    title, headers, rows = report_films_rating(db, date_from, date_to, age_rating, min_tickets)
+    params = {"date_from": str(date_from), "date_to": str(date_to), "age_rating": age_rating, "min_tickets": min_tickets}
+    return _build_report_response(export_format, "films_rating", title, params, current_user.username, headers, rows)
+
+
+@app.get("/reports/bar-sales", tags=["Reports"])
+def get_bar_sales_report(
+    date_from: datetime = Query(default_factory=lambda: datetime.now() - timedelta(days=35)),
+    date_to: datetime = Query(default_factory=lambda: datetime.now() + timedelta(days=7)),
+    min_qty: int = Query(default=1, ge=1),
+    export_format: str = Query(default="json", pattern="^(json|csv|xlsx)$"),
+    current_user: User = Depends(require_roles("ADMIN", "MANAGER")),
+    db: Session = Depends(get_db),
+):
+    title, headers, rows = report_bar_sales(db, date_from, date_to, min_qty)
+    params = {"date_from": str(date_from), "date_to": str(date_to), "min_qty": min_qty}
+    return _build_report_response(export_format, "bar_sales", title, params, current_user.username, headers, rows)
+
+
+@app.get("/reports/time-slots", tags=["Reports"])
+def get_time_slots_report(
+    date_from: datetime = Query(default_factory=lambda: datetime.now() - timedelta(days=35)),
+    date_to: datetime = Query(default_factory=lambda: datetime.now() + timedelta(days=7)),
+    cinema_id: int | None = Query(default=None),
+    export_format: str = Query(default="json", pattern="^(json|csv|xlsx)$"),
+    current_user: User = Depends(require_roles("ADMIN", "MANAGER")),
+    db: Session = Depends(get_db),
+):
+    title, headers, rows = report_sales_by_time_slot(db, date_from, date_to, cinema_id)
+    params = {"date_from": str(date_from), "date_to": str(date_to), "cinema_id": cinema_id}
+    return _build_report_response(export_format, "time_slots", title, params, current_user.username, headers, rows)

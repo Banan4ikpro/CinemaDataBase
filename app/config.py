@@ -8,10 +8,9 @@ class Settings(BaseSettings):
     DB_HOST: str = "localhost"
     DB_PORT: int = 5432
 
-    S3_ENDPOINT_URL: str = "http://localhost:9000"
-    S3_ACCESS_KEY: str = "minioadmin"
-    S3_SECRET_KEY: str = "minioadmin123"
-    S3_BUCKET_NAME: str = "cinema-backups"
+    PG_DUMP_PATH: str = "pg_dump"
+    YADISK_TOKEN: str = ""
+    YADISK_BACKUP_FOLDER: str = "cinema_db_backups"
 
     SECRET_KEY: str = "secret"
 

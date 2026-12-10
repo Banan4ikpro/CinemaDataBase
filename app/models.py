@@ -1,5 +1,6 @@
 from datetime import datetime, date
 from decimal import Decimal
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import (
     String, Integer, Numeric, ForeignKey, DateTime, Date,
     CheckConstraint, UniqueConstraint, Index, Table, Column
@@ -244,3 +245,15 @@ class OrderBarItem(Base):
         CheckConstraint("quantity > 0", name="chk_bar_item_qty"),
         CheckConstraint("unit_price > 0", name="chk_bar_item_price"),
     )
+    
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    table_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    record_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    operation: Mapped[str] = mapped_column(String(10), nullable=False)
+    changed_by: Mapped[str] = mapped_column(String(100), nullable=False)
+    changed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    old_data: Mapped[dict | None] = mapped_column(JSONB)
+    new_data: Mapped[dict | None] = mapped_column(JSONB)

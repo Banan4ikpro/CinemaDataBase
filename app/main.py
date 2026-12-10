@@ -7,6 +7,9 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from fastapi.responses import StreamingResponse
 import io
+from contextlib import asynccontextmanager
+from apscheduler.schedulers.background import BackgroundScheduler
+from app.services.backup_service import run_backup, get_backup_logs
 
 from app.services.report_service import (
     report_distributor_payouts,
@@ -26,7 +29,7 @@ from app.auth import (
     require_roles,
 )
 from app.database import get_db
-from app.models import User, Film, Seance, Order
+from app.models import User, Film, Seance, Order, BarProduct, AuditLog
 from app.schemas import (
     TokenResponse,
     PasswordChangeRequest,
@@ -41,11 +44,27 @@ from app.schemas import (
 )
 from app.services.order_service import create_seance_checked, create_order_transaction
 
+scheduler = BackgroundScheduler()
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Автоматический бэкап каждый день в 03:00 (Задание 3)
+    scheduler.add_job(run_backup, "cron", hour=3, minute=0, kwargs={"triggered_by": "scheduler"})
+    scheduler.start()
+    yield
+    scheduler.shutdown()
+
 app = FastAPI(
     title="Cinema Network DB API",
     description="Курсовая работа по БД: Сеть кинотеатров",
     version="1.0.0",
+    lifespan=lifespan,
 )
+AUDIT_MODELS = {
+    "films": Film,
+    "seances": Seance,
+    "bar_products": BarProduct,
+}
 
 @app.post("/auth/login", response_model=TokenResponse, tags=["Auth"])
 def login(
@@ -307,3 +326,76 @@ def get_time_slots_report(
     title, headers, rows = report_sales_by_time_slot(db, date_from, date_to, cinema_id)
     params = {"date_from": str(date_from), "date_to": str(date_to), "cinema_id": cinema_id}
     return _build_report_response(export_format, "time_slots", title, params, current_user.username, headers, rows)
+
+@app.get("/admin/audit", tags=["Audit"])
+def get_audit_history(
+    table_name: str | None = Query(default=None, pattern="^(films|seances|bar_products)$"),
+    record_id: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=50, ge=1, le=200),
+    _: User = Depends(require_roles("ADMIN", "MANAGER")),
+    db: Session = Depends(get_db),
+):
+    stmt = select(AuditLog).order_by(desc(AuditLog.changed_at)).limit(limit)
+    if table_name:
+        stmt = stmt.where(AuditLog.table_name == table_name)
+    if record_id:
+        stmt = stmt.where(AuditLog.record_id == record_id)
+    logs = db.scalars(stmt).all()
+    return [
+        {
+            "id": l.id,
+            "table_name": l.table_name,
+            "record_id": l.record_id,
+            "operation": l.operation,
+            "changed_by": l.changed_by,
+            "changed_at": l.changed_at,
+            "old_data": l.old_data,
+            "new_data": l.new_data,
+        }
+        for l in logs
+    ]
+
+
+@app.post("/admin/audit/{audit_id}/restore", tags=["Audit"])
+def restore_from_audit(
+    audit_id: int,
+    admin: User = Depends(require_roles("ADMIN")),
+    db: Session = Depends(get_db),
+):
+    log = db.get(AuditLog, audit_id)
+    if not log:
+        raise HTTPException(status_code=404, detail="Запись аудита не найдена")
+    if not log.old_data:
+        raise HTTPException(status_code=400, detail="Нет предыдущего состояния для восстановления (операция INSERT)")
+
+    model_cls = AUDIT_MODELS.get(log.table_name)
+    if not model_cls:
+        raise HTTPException(status_code=400, detail="Таблица не поддерживается для восстановления")
+
+    record = db.get(model_cls, log.record_id)
+    if record:
+        for key, value in log.old_data.items():
+            if key != "id" and hasattr(record, key):
+                setattr(record, key, value)
+    else:
+        record = model_cls(**log.old_data)
+        db.add(record)
+
+    db.commit()
+    return {"message": f"Запись ID={log.record_id} в таблице '{log.table_name}' успешно восстановлена."}
+    
+@app.post("/admin/backups", tags=["Admin"])
+def trigger_manual_backup(
+    admin: User = Depends(require_roles("ADMIN")),
+):
+    result = run_backup(triggered_by=f"admin:{admin.username}")
+    if result["status"] != "SUCCESS":
+        raise HTTPException(status_code=500, detail=f"Ошибка бэкапа: {result['error']}")
+    return result
+
+
+@app.get("/admin/backups/logs", tags=["Admin"])
+def list_backup_logs(
+    _: User = Depends(require_roles("ADMIN")),
+):
+    return {"logs": get_backup_logs()}

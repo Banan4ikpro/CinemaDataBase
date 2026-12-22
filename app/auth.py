@@ -3,7 +3,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from passlib.context import CryptContext
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -57,6 +57,11 @@ def get_current_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Учетная запись заблокирована администратором",
         )
+    # Передаем логин текущего пользователя в сессию PostgreSQL для триггера аудита
+    db.execute(
+        text("SELECT set_config('app.current_user', :username, true)"),
+        {"username": user.username},
+    )
     return user
 
 

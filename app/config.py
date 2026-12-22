@@ -3,7 +3,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     POSTGRES_USER: str = "postgres"
-    POSTGRES_PASSWORD: str = "root_secret_pass_123"
+    POSTGRES_PASSWORD: str = ""
     POSTGRES_DB: str = "cinema_db"
     DB_HOST: str = "localhost"
     DB_PORT: int = 5432
@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     YADISK_TOKEN: str = ""
     YADISK_BACKUP_FOLDER: str = "cinema_db_backups"
 
-    SECRET_KEY: str = "secret"
+    SECRET_KEY: str = ""
 
     @property
     def database_url(self) -> str:

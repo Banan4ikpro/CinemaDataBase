@@ -86,6 +86,13 @@ def login(
     return TokenResponse(access_token=token, role=user.role)
 
 
+@app.post("/auth/logout", tags=["Auth"])
+def logout(current_user: User = Depends(get_current_user)):
+    return {
+        "message": f"Сеанс пользователя '{current_user.username}' завершен. Удалите JWT-токен на стороне клиента."
+    }
+
+
 @app.post("/auth/change-password", tags=["Auth"])
 def change_password(
     payload: PasswordChangeRequest,

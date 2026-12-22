@@ -54,7 +54,8 @@ cinema-network-db/
 ├── scripts/
 │   └── seed_faker.py        # Генератор тестовых данных (1200+ заказов и билетов)
 ├── docs/
-│   └── er_diagram.jpg       # Концептуальная ER-диаграмма (нотация Чена)
+│   ├── diagrama.jpg         # Концептуальная ER-диаграмма (нотация Чена)
+│   └── architecture.png     # Диаграмма модулей и компонентов приложения
 ├── .env.example             # Шаблон переменных окружения
 ├── alembic.ini
 ├── requirements.txt
@@ -72,8 +73,8 @@ cinema-network-db/
 
 ### 2. Установка зависимостей
 ```bash
-git clone <URL_вашего_репозитория>
-cd cinema-network-db
+git clone https://github.com/Banan4ikpro/CinemaDataBase.git
+cd CinemaDataBase
 
 python -m venv venv
 # Активация в Git Bash (Windows):
